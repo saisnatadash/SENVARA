@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SENVARA live demo</title>
+<style>
+  :root { --navy:#0E1A2B; --teal:#17A598; --violet:#4B4FD1; --grey:#4F5B6B; --light:#EAF6F4; --red:#C0392B; --bg:#fff; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#0E1A2B; --navy:#EAF2F8; --grey:#A9B7C6; --light:#15293A; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--navy); line-height:1.5; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: clamp(28px, 5vw, 44px); margin: 0 0 6px; }
+  h2 { font-size: 22px; margin: 28px 0 8px; }
+  p.lead { font-size: 18px; color: var(--grey); margin: 0 0 14px; }
+  .box { background: var(--light); border-radius: 14px; padding: 16px 18px; margin: 14px 0; }
+  .note { font-size: 14px; color: var(--grey); }
+  .controls { display:grid; grid-template-columns: repeat(auto-fit, minmax(230px,1fr)); gap:14px; align-items:end; }
+  label { display:block; font-weight:600; font-size:15px; }
+  input[type=range] { width:100%; }
+  button { background: var(--teal); color:#fff; border:0; border-radius:10px; padding:11px 16px; font-size:16px; font-weight:700; cursor:pointer; }
+  button.alt { background: var(--violet); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
+  .cards { display:grid; grid-template-columns: 1fr 1fr; gap:14px; }
+  @media (max-width: 640px) { .cards { grid-template-columns: 1fr; } }
+  .card { border-radius:14px; padding:16px; background: var(--light); }
+  .card.sen { border-left: 6px solid var(--teal); }
+  .card.base { border-left: 6px solid var(--grey); }
+  .card h3 { margin:0 0 8px; font-size:18px; }
+  .stat { display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px dashed rgba(127,127,127,.35); font-size:16px; }
+  .stat b { font-size:18px; }
+  canvas { width:100%; height:auto; display:block; background: var(--bg); border-radius:12px; }
+  table { width:100%; border-collapse: collapse; font-size:16px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid rgba(127,127,127,.3); }
+  th { color:#fff; background: var(--navy); }
+  @media (prefers-color-scheme: dark) { th { color: #0E1A2B; background: #EAF2F8; } }
+  .log { font-family: ui-monospace, Consolas, monospace; font-size:14px; max-height:240px; overflow:auto; background: var(--bg); padding:10px; border-radius:10px; }
+  .tag-t { color: var(--teal); font-weight:700; } .tag-f { color: var(--red); font-weight:700; }
+  footer { margin-top: 36px; font-size: 14px; color: var(--grey); }
+</style>
+</head>
+<body>
+<main>
+  <h1>SENVARA live demo</h1>
+  <p class="lead">Alerts that fire only when radio sensing and gas measurement agree, and that get through first when the network is busy.</p>
+
+  <div class="box">
+    <strong>What you are looking at.</strong> A computer model of a factory with a hazard zone. Gas leaks happen, workers walk in, machines cause false movement, and the Wi-Fi network is sometimes congested. Two alert systems run on the same factory: the <em>separate sensors + first-come-first-served</em> approach, and <strong>SENVARA</strong>. Change the settings and watch the difference.
+    <p class="note">Everything here is simulated. It is not measured from real hardware. Hardware testing is the next step.</p>
+  </div>
+
+  <h2>1. One factory, live</h2>
+  <div class="controls">
+    <div>
+      <label for="loss">Network congestion loss: <span id="lossV"></span></label>
+      <input id="loss" type="range" min="5" max="60" step="5" value="35">
+    </div>
+    <div>
+      <label for="clutter">Machine clutter bursts: <span id="clV"></span></label>
+      <input id="clutter" type="range" min="0" max="8" step="1" value="3">
+    </div>
+    <div>
+      <button id="newFactory" class="alt">New factory</button>
+    </div>
+  </div>
+  <p class="note">Factory number: <span id="seedV"></span>. Congestion = share of messages lost during two busy 90-second periods. Clutter = machinery movements that look like a person.</p>
+
+  <h2>Timeline (30 minutes)</h2>
+  <canvas id="tl" width="1000" height="330" aria-label="Timeline of gas, presence, danger and alerts"></canvas>
+  <p class="note">
+    <span class="tag-t">teal dot</span> = true alert delivered &nbsp;·&nbsp;
+    <span class="tag-f">red dot</span> = false alert delivered &nbsp;·&nbsp;
+    Bars: gas above the danger level, a person detected by radar, and real danger (person and gas together).
+  </p>
+
+  <div class="cards">
+    <div class="card base" id="cardBase"></div>
+    <div class="card sen" id="cardSen"></div>
+  </div>
+
+  <h2>Alert log for this factory</h2>
+  <div class="log" id="log"></div>
+
+  <h2>2. Run 3,000 factories</h2>
+  <p>Each factory is simulated with the settings above. The averages below are recalculated in your browser, so they will be close to, but not identical to, the Python benchmark.</p>
+  <div class="controls">
+    <div><button id="runBatch">Run 3,000 factories</button></div>
+  </div>
+  <table id="batchTable" aria-live="polite">
+    <thead><tr><th>Measure</th><th>Separate + FIFO</th><th>SENVARA</th></tr></thead>
+    <tbody><tr><td colspan="3">Press the button to run.</td></tr></tbody>
+  </table>
+
+  <h2>Benchmark from the Python prototype (reference)</h2>
+  <table>
+    <thead><tr><th>Measure (3,000 factories, default settings)</th><th>Separate + FIFO</th><th>SENVARA</th></tr></thead>
+    <tbody>
+      <tr><td>Danger events caught</td><td>81%</td><td>87%</td></tr>
+      <tr><td>False alarms per hour</td><td>6.0</td><td>4.9</td></tr>
+      <tr><td>Alerts delivered</td><td>92%</td><td>100%</td></tr>
+      <tr><td>95th-percentile delay</td><td>1.4 s</td><td>0.5 s</td></tr>
+    </tbody>
+  </table>
+  <p class="note">With little machinery clutter, SENVARA raises more false alarms than the baseline (about 4.7 vs 2.9 per hour), because it sends advisories for severe gas even when no person is detected. Try clutter = 1 to see it.</p>
+
+  <footer>
+    Simulation only. Assumptions and code: see the repository README. SENVARA, COMET 5G Springboard 6 technical round.
+  </footer>
+</main>
+<script src="sim.js"></script>
+<script>
+(function () {
+  const S = window.SENVARA;
+  const lossEl = document.getElementById("loss"), clEl = document.getElementById("clutter");
+  const lossV = document.getElementById("lossV"), clV = document.getElementById("clV"), seedV = document.getElementById("seedV");
+  const cv = document.getElementById("tl"), ctx = cv.getContext("2d");
+  let seed = 1000 + Math.floor(Math.random() * 300);
+  const pct = v => (v * 100).toFixed(1) + "%";
+  const fmt = (v, d = 1) => Number.isNaN(v) ? "n/a" : v.toFixed(d);
+
+  function currentOpts() {
+    return { congestionLoss: lossEl.value / 100, clutterRate: +clEl.value };
+  }
+
+  function drawTimeline(res) {
+    const { ep, out } = res;
+    const W = cv.width, H = cv.height, pad = 150, plotW = W - pad - 20;
+    const x = t => pad + (t / S.T) * plotW;
+    ctx.clearRect(0, 0, W, H);
+    const lanes = [
+      { name: "Gas above danger level", y: 40, arr: ep.gas, th: 0.5, col: "#F4B183" },
+      { name: "Radar: person present", y: 110, arr: ep.presence, col: "#9FD8D1" },
+      { name: "Real danger (truth)", y: 180, arr: ep.danger, col: "#17A598" },
+    ];
+    ctx.font = "16px system-ui, Arial"; ctx.fillStyle = getComputedStyle(document.body).color;
+    for (const L of lanes) {
+      ctx.fillText(L.name, 8, L.y + 22);
+      for (let t = 0; t < S.T; t += 2) {
+        const on = L.th !== undefined ? L.arr[t] > L.th : L.arr[t];
+        if (on) { ctx.fillStyle = L.col; ctx.fillRect(x(t), L.y, Math.max(1, plotW / (S.T / 2)), 46); }
+      }
+    }
+    const rows = [["Baseline alerts", 250, "baseline"], ["SENVARA alerts", 310, "senvara"]];
+    for (const [name, y, sys] of rows) {
+      ctx.fillStyle = getComputedStyle(document.body).color; ctx.fillText(name, 8, y + 6);
+      for (const d of out[sys].delivered) {
+        ctx.beginPath(); ctx.arc(x(d.done), y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = d.isTrue ? "#17A598" : "#C0392B"; ctx.fill();
+      }
+    }
+    ctx.fillStyle = "#4F5B6B"; ctx.font = "14px system-ui, Arial";
+    for (let m = 0; m <= 30; m += 5) ctx.fillText(m + " min", x(m * 60) - 18, H - 6);
+  }
+
+  function card(el, title, s, cls) {
+    el.innerHTML = `<h3>${title}</h3>
+      <div class="stat">Dangers caught <b>${s.dangerEvents ? s.caught + " of " + s.dangerEvents : "none"}</b></div>
+      <div class="stat">False alarms per hour <b>${fmt(s.falseAlarmsPerHour)}</b></div>
+      <div class="stat">Alerts delivered <b>${pct(s.deliveryRate)}</b></div>
+      <div class="stat">Slowest 5% of alerts <b>${fmt(s.p95LatencyS)} s</b></div>`;
+  }
+
+  function renderLog(res) {
+    const lines = [];
+    for (const sys of ["baseline", "senvara"]) {
+      lines.push(`<strong>${sys === "baseline" ? "Separate + FIFO" : "SENVARA"}</strong>`);
+      const d = res.out[sys].delivered.slice().sort((a, b) => a.done - b.done);
+      if (!d.length) lines.push("  (no alerts delivered)");
+      for (const a of d) {
+        const tag = a.isTrue ? '<span class="tag-t">TRUE </span>' : '<span class="tag-f">FALSE</span>';
+        lines.push(`  t=${String(a.done).padStart(4)}s  ${tag} ${a.kind}`);
+      }
+    }
+    document.getElementById("log").innerHTML = lines.join("<br>");
+  }
+
+  function render() {
+    const opts = currentOpts();
+    const res = S.runOne(seed, opts);
+    seedV.textContent = seed;
+    lossV.textContent = Math.round(opts.congestionLoss * 100) + "%";
+    clV.textContent = opts.clutterRate;
+    drawTimeline(res);
+    card(document.getElementById("cardBase"), "Separate sensors + FIFO link", res.out.baseline.score, "base");
+    card(document.getElementById("cardSen"), "SENVARA", res.out.senvara.score, "sen");
+    renderLog(res);
+  }
+
+  lossEl.addEventListener("input", render);
+  clEl.addEventListener("input", render);
+  document.getElementById("newFactory").addEventListener("click", () => { seed = 1000 + Math.floor(Math.random() * 3000); render(); });
+
+  document.getElementById("runBatch").addEventListener("click", () => {
+    const btn = document.getElementById("runBatch");
+    btn.disabled = true; btn.textContent = "Running...";
+    setTimeout(() => {
+      const b = S.batch(3000, currentOpts());
+      const rows = [
+        ["Danger events caught", pct(b.baseline.recall), pct(b.senvara.recall)],
+        ["False alarms per hour", fmt(b.baseline.falseAlarmsPerHour), fmt(b.senvara.falseAlarmsPerHour)],
+        ["Alerts delivered", pct(b.baseline.deliveryRate), pct(b.senvara.deliveryRate)],
+        ["Slowest 5% of alerts (s)", fmt(b.baseline.p95LatencyS), fmt(b.senvara.p95LatencyS)],
+      ];
+      document.querySelector("#batchTable tbody").innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("");
+      btn.disabled = false; btn.textContent = "Run 3,000 factories";
+    }, 30);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
